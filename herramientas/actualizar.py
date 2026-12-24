@@ -74,6 +74,10 @@ def huella():
     if not anios:
         return None
     h = hashlib.sha1()
+    try:   # una versión nueva del programa de conteo también obliga a reprocesar
+        h.update(open(os.path.join(RAIZ, "herramientas", "vigilancia.py"), "rb").read())
+    except OSError:
+        pass
     for carpeta in (os.path.join(BASES, anios[-1]), os.path.join(BASES, "Maestros")):
         for f in sorted(os.listdir(carpeta)) if os.path.isdir(carpeta) else []:
             p = os.path.join(carpeta, f)

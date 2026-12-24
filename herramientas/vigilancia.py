@@ -421,7 +421,7 @@ def generar(ruta_bases=None):
         eventos.append(e)
 
     # ---------- Lesiones por accidente de tránsito ----------
-    L = lee_xls(busca(RUTA_BASES, r"lesiones.*transito.*\.xlsx$"))
+    L = lee_xls(busca(RUTA_BASES, r"lesion.*tr[aá]nsito.*\.xlsx$"))
     s = [se_de(fecha(x, "%d/%m/%Y")) for x in col(L, "FEC_ACCD")]
     L["ANO_SE"] = [a for a, _ in s]
     L["SE_"] = [w for _, w in s]
@@ -532,7 +532,31 @@ def generar(ruta_bases=None):
 
     # ---------- Salud mental (solo conteos de personas) ----------
     def lista_tsv(f):
+        """Listas de salud mental: el aplicativo exporta texto con tabulaciones (.xls); si alguien lo volvió a
+        guardar desde Excel puede ser un .xls real, un .xlsx o una tabla HTML: se leen todos."""
         raw = open(f, "rb").read()
+        filas = None
+        if raw[:4] == b"PK\x03\x04":                                   # .xlsx
+            from openpyxl import load_workbook
+            ws = load_workbook(f, read_only=True, data_only=True).worksheets[0]
+            filas = [[_texto(v) or "" for v in r] for r in ws.iter_rows(values_only=True)]
+        elif raw[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":              # .xls de Excel 97-2003
+            try:
+                import xlrd
+            except ImportError:
+                import subprocess
+                subprocess.call([sys.executable, "-m", "pip", "install", "--user", "--quiet", "xlrd"])
+                import xlrd
+            sh = xlrd.open_workbook(f).sheet_by_index(0)
+            filas = [[_texto(c.value) or "" for c in sh.row(i)] for i in range(sh.nrows)]
+        elif raw.lstrip()[:1] == b"<" or b"<table" in raw[:2000].lower():  # tabla HTML con extensión .xls
+            t = raw.decode("utf-8", "replace")
+            filas = [[re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", tr, re.S | re.I)]
+                     for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I)]
+        if filas is not None:
+            filas = [r for r in filas if any(str(x).strip() for x in r)]
+            cab = [str(c).strip().lstrip("\ufeff").upper() for c in filas[0]]
+            return [dict(zip(cab, [str(x).strip() for x in r])) for r in filas[1:]]
         for enc in ("utf-16", "utf-8-sig", "latin1"):
             try:
                 txt = raw.decode(enc)
@@ -558,7 +582,7 @@ def generar(ruta_bases=None):
         return s.replace(",", " ").replace(".", ",")
 
     registros = []
-    f = busca(RUTA_BASES, r"Depresion.*\.xls", False)
+    f = busca(RUTA_BASES, r"depre.*\.xlsx?$", False)
     if f:
         x = unicos(lista_tsv(f))
         n = len(x)
@@ -568,7 +592,7 @@ def generar(ruta_bases=None):
             det = [["Con primer seguimiento registrado", seg, fmt_es(seg / n * 100) + " % del registro"],
                    ["Sin primer seguimiento", n - seg, "pendientes de seguimiento"]]
         registros.append({"unidad": "salud-mental", "nombre": "Episodio depresivo moderado y grave", "n": n, "medida": "personas en el registro", "detalle": det})
-    f = busca(RUTA_BASES, r"Psicotico.*\.xls", False)
+    f = busca(RUTA_BASES, r"psic[oó]tico.*\.xlsx?$", False)
     if f:
         x = unicos(lista_tsv(f))
         dias = []
@@ -581,7 +605,7 @@ def generar(ruta_bases=None):
             det = [["Más de 1 año sin atención", sum(1 for d in dias if d > 365), "según días desde la última atención"],
                    ["Mediana desde la última atención", fmt_es(q(dias, .5), 0) + " días", ""]]
         registros.append({"unidad": "salud-mental", "nombre": "Primer episodio psicótico", "n": len(x), "medida": "personas en el registro", "detalle": det})
-    f = busca(RUTA_BASES, r"suicidio.*\.xls", False)
+    f = busca(RUTA_BASES, r"suicid.*\.xlsx?$", False)
     if f:
         registros.append({"unidad": "salud-mental", "nombre": "Intento de suicidio", "n": len(unicos(lista_tsv(f))), "medida": "personas en el registro", "detalle": []})
 
